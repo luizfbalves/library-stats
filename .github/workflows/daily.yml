@@ -1,0 +1,47 @@
+name: Daily stats
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # 05:17 UTC, every day
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-stats
+  cancel-in-progress: false
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Tests
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Read the tracker
+        env:
+          RUTRACKER_COOKIES: ${{ secrets.RUTRACKER_COOKIES }}
+        run: python -m library_stats.run --output library_stats.json
+
+      - name: Commit when the file changed
+        run: |
+          if git diff --quiet -- library_stats.json && git ls-files --error-unmatch library_stats.json >/dev/null 2>&1; then
+            echo "library_stats.json did not change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add library_stats.json
+          git commit -m "stats: $(date -u +%Y-%m-%d)"
+          git push
